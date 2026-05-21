@@ -1,0 +1,34 @@
+# tasks/graylog_repo.yml — Graylog 7.x APT repository
+# Must run before datanode.yml and graylog_server.yml
+#
+# Uses the official .deb package to set up the repository (drops sources.list + GPG key).
+# Cannot use apt: deb= because dpkg-deb --field fails via pct exec (TMPDIR issue).
+---
+- name: Install Graylog APT dependencies
+  ansible.builtin.apt:
+    name: [apt-transport-https, gnupg, uuid-runtime, pwgen]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  tags: [packages]
+
+- name: Download Graylog repository package
+  ansible.builtin.get_url:
+    url: "https://packages.graylog2.org/repo/packages/graylog-{{ graylog_repo_version }}-repository_latest.deb"
+    dest: "/tmp/graylog-{{ graylog_repo_version }}-repository_latest.deb"
+    mode: "0644"
+  tags: [packages]
+
+- name: Install Graylog repository package
+  ansible.builtin.command:
+    cmd: "dpkg -i /tmp/graylog-{{ graylog_repo_version }}-repository_latest.deb"
+  environment:
+    TMPDIR: /tmp
+  register: _graylog_repo_install
+  changed_when: "'Unpacking' in _graylog_repo_install.stderr or 'Dépaquetage' in _graylog_repo_install.stderr"
+  tags: [packages]
+
+- name: Update APT cache after Graylog repo
+  ansible.builtin.apt:
+    update_cache: true
+  tags: [packages]

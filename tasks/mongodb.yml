@@ -1,0 +1,71 @@
+# tasks/mongodb.yml — MongoDB 8.0
+---
+- name: Divert sqv binary (Sequoia rejects SHA1 key bindings on Trixie)
+  ansible.builtin.command:
+    cmd: dpkg-divert --local --divert /usr/bin/sqv.orig --rename /usr/bin/sqv
+    creates: /usr/bin/sqv.orig
+  tags: [packages]
+
+- name: Deploy sqv wrapper (relaxes SHA1 policy for legacy repo keys)
+  ansible.builtin.copy:
+    content: |
+      #!/bin/sh
+      # Wrapper: call sqv with relaxed SHA1 policy (pre-2026-02-01)
+      exec /usr/bin/sqv.orig --policy-as-of 2025-01-01 "$@"
+    dest: /usr/bin/sqv
+    mode: "0755"
+  tags: [packages]
+
+- name: Install MongoDB dependencies
+  ansible.builtin.apt:
+    name: [gnupg, curl]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  tags: [packages]
+
+- name: Download MongoDB GPG key (ASCII armored)
+  ansible.builtin.get_url:
+    url: "https://pgp.mongodb.com/server-{{ graylog_mongodb_version }}.asc"
+    dest: "/tmp/mongodb-server-{{ graylog_mongodb_version }}.asc"
+    mode: "0644"
+  tags: [packages]
+
+- name: Dearmor MongoDB GPG key
+  ansible.builtin.command:
+    cmd: >-
+      gpg --dearmor -o /usr/share/keyrings/mongodb-server-{{ graylog_mongodb_version }}.gpg
+      /tmp/mongodb-server-{{ graylog_mongodb_version }}.asc
+    creates: "/usr/share/keyrings/mongodb-server-{{ graylog_mongodb_version }}.gpg"
+  tags: [packages]
+
+- name: Add MongoDB APT repository
+  ansible.builtin.deb822_repository:
+    name: "mongodb-org-{{ graylog_mongodb_version }}"
+    types: deb
+    uris: "https://repo.mongodb.org/apt/debian"
+    # MongoDB 8.0 server packages not available for trixie — use bookworm
+    suites: "bookworm/mongodb-org/{{ graylog_mongodb_version }}"
+    components: main
+    signed_by: "/usr/share/keyrings/mongodb-server-{{ graylog_mongodb_version }}.gpg"
+  tags: [packages]
+
+- name: Install MongoDB
+  ansible.builtin.apt:
+    name: mongodb-org
+    state: present
+    update_cache: true
+  tags: [packages]
+
+- name: Hold MongoDB version
+  ansible.builtin.dpkg_selections:
+    name: mongodb-org
+    selection: hold
+  tags: [packages]
+
+- name: Enable and start mongod
+  ansible.builtin.systemd:
+    name: mongod
+    enabled: true
+    state: started
+  tags: [service]

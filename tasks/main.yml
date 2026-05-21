@@ -1,0 +1,13 @@
+# tasks/main.yml — graylog
+# Tags: packages, config, service
+---
+- ansible.builtin.import_tasks: mongodb.yml
+- ansible.builtin.import_tasks: graylog_repo.yml
+- ansible.builtin.import_tasks: datanode.yml
+- ansible.builtin.import_tasks: graylog_server.yml
+- ansible.builtin.import_tasks: proxy_jvm.yml
+- ansible.builtin.import_tasks: geoip.yml
+- ansible.builtin.import_tasks: pipelines.yml
+- ansible.builtin.import_tasks: dashboards.yml
+- ansible.builtin.import_tasks: nginx.yml
+- ansible.builtin.import_tasks: iptables.yml

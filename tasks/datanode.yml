@@ -1,0 +1,64 @@
+# tasks/datanode.yml — Graylog Data Node 7.x (embedded OpenSearch)
+---
+- name: Configure vm.max_map_count (requis par OpenSearch — skip in LXC, set on PVE host)
+  ansible.posix.sysctl:
+    name: vm.max_map_count
+    value: "262144"
+    state: present
+    sysctl_file: /etc/sysctl.d/99-graylog-datanode.conf
+    reload: true
+  when: inventory_vmid is not defined
+  tags: [config]
+
+- name: Install Graylog Data Node
+  ansible.builtin.apt:
+    name: graylog-datanode
+    state: present
+    update_cache: true
+  tags: [packages]
+
+- name: Create Data Node OpenSearch logs directory
+  ansible.builtin.file:
+    path: /var/log/graylog-datanode/opensearch
+    state: directory
+    owner: graylog-datanode
+    group: graylog-datanode
+    mode: "0750"
+  tags: [config]
+
+- name: Ensure Data Node data directory ownership
+  ansible.builtin.file:
+    path: /var/lib/graylog-datanode
+    state: directory
+    owner: graylog-datanode
+    group: graylog-datanode
+    recurse: true
+  tags: [config]
+
+- name: Deploy datanode.conf
+  ansible.builtin.template:
+    src: datanode.conf.j2
+    dest: /etc/graylog/datanode/datanode.conf
+    owner: root
+    group: graylog-datanode
+    mode: "0640"
+  notify: Restart graylog-datanode
+  tags: [config]
+
+- name: Flush handlers (restart datanode if config changed before waiting)
+  ansible.builtin.meta: flush_handlers
+  tags: [service]
+
+- name: Enable and start graylog-datanode
+  ansible.builtin.systemd:
+    name: graylog-datanode
+    enabled: true
+    state: started
+  tags: [service]
+
+- name: Wait for Data Node REST API to be ready
+  ansible.builtin.wait_for:
+    port: 8999
+    host: 127.0.0.1
+    timeout: 60
+  tags: [service]

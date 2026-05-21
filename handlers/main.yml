@@ -1,0 +1,33 @@
+# handlers/main.yml — graylog
+---
+- name: Restart graylog-datanode
+  ansible.builtin.systemd:
+    name: graylog-datanode
+    state: restarted
+    daemon_reload: true
+
+- name: Restart graylog-server
+  ansible.builtin.systemd:
+    name: graylog-server
+    state: restarted
+
+- name: Reload nginx
+  ansible.builtin.systemd:
+    name: nginx
+    state: reloaded
+
+- name: Restart nginx
+  ansible.builtin.systemd:
+    name: nginx
+    state: restarted
+
+- name: Enable geoipupdate timer
+  ansible.builtin.systemd:
+    name: geoipupdate.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Save iptables
+  ansible.builtin.command: netfilter-persistent save
+  changed_when: true

@@ -1,0 +1,79 @@
+# {{ ansible_managed }}
+# Graylog {{ graylog_repo_version }} — server.conf
+
+######################
+# Secrets
+######################
+password_secret = {{ graylog_password_secret }}
+root_password_sha2 = {{ graylog_root_password_sha2 }}
+
+######################
+# Identity
+######################
+node_id_file = /etc/graylog/server/node-id
+root_username = {{ graylog_root_username }}
+root_email = {{ graylog_root_email }}
+root_timezone = {{ graylog_root_timezone }}
+
+######################
+# Paths
+######################
+bin_dir = /usr/share/graylog-server/bin
+data_dir = /var/lib/graylog-server
+plugin_dir = /usr/share/graylog-server/plugin
+message_journal_dir = /var/lib/graylog-server/journal
+
+######################
+# HTTP
+######################
+http_bind_address = {{ graylog_http_bind }}
+http_publish_uri = http://{{ ipv4_address }}:9000/
+http_external_uri = {{ graylog_http_external_uri }}
+
+######################
+# Index management
+######################
+rotation_strategy = {{ graylog_rotation_strategy }}
+elasticsearch_max_time_per_index = {{ graylog_max_time_per_index }}
+elasticsearch_max_number_of_indices = {{ graylog_max_number_of_indices }}
+retention_strategy = {{ graylog_retention_strategy }}
+elasticsearch_index_prefix = {{ graylog_index_prefix }}
+elasticsearch_shards = {{ graylog_elasticsearch_shards }}
+elasticsearch_replicas = {{ graylog_elasticsearch_replicas }}
+elasticsearch_analyzer = standard
+
+######################
+# Processing
+######################
+output_batch_size = 500
+output_flush_interval = 1
+output_fault_count_threshold = 5
+output_fault_penalty_seconds = 30
+processbuffer_processors = 5
+outputbuffer_processors = 3
+processor_wait_strategy = blocking
+ring_size = 65536
+inputbuffer_ring_size = 65536
+inputbuffer_processors = 2
+inputbuffer_wait_strategy = blocking
+message_journal_enabled = true
+lb_recognition_period_seconds = 3
+
+######################
+# MongoDB
+######################
+mongodb_uri = {{ graylog_mongodb_uri }}
+mongodb_max_connections = {{ graylog_mongodb_max_connections }}
+
+######################
+# Email
+######################
+transport_email_enabled = {{ graylog_email_enabled | lower }}
+{% if graylog_email_enabled %}
+transport_email_hostname = {{ graylog_email_hostname }}
+transport_email_port = {{ graylog_email_port }}
+transport_email_use_auth = {{ graylog_email_use_auth | lower }}
+transport_email_auth_username = {{ graylog_email_username }}
+transport_email_auth_password = {{ graylog_email_password }}
+transport_email_from_email = {{ graylog_email_from }}
+{% endif %}

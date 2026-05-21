@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+# Graylog Data Node {{ graylog_repo_version }} — datanode.conf
+
+password_secret = {{ graylog_password_secret }}
+mongodb_uri = {{ graylog_mongodb_uri }}
+
+# Node identity
+node_id_file = /etc/graylog/datanode/node-id
+
+# OpenSearch distribution and plugin locations
+opensearch_location = /usr/share/graylog-datanode/dist
+
+# OpenSearch heap — half of system RAM, max 31g
+opensearch_heap = {{ graylog_datanode_heap }}
+
+# OpenSearch paths (absolute, writable by graylog-datanode user)
+opensearch_data_location = /var/lib/graylog-datanode/opensearch/data
+opensearch_logs_location = /var/log/graylog-datanode/opensearch
+opensearch_config_location = /var/lib/graylog-datanode/opensearch/config

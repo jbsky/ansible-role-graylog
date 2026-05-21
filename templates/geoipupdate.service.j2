@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Update GeoIP databases (MaxMind GeoLite2)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/geoipupdate -v
+Environment=https_proxy={{ proxy.https_proxy }}
+Environment=http_proxy={{ proxy.http_proxy }}

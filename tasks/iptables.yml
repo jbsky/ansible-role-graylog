@@ -1,0 +1,33 @@
+# tasks/iptables.yml — NAT redirect 514 → 1514 (Graylog non-root)
+---
+- name: Install iptables-persistent
+  ansible.builtin.apt:
+    name: [iptables, iptables-persistent]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  tags: [packages]
+
+- name: Redirect syslog UDP 514 → 1514
+  ansible.builtin.iptables:
+    table: nat
+    chain: PREROUTING
+    protocol: udp
+    destination_port: "514"
+    jump: REDIRECT
+    to_ports: "1514"
+    state: present
+  notify: Save iptables
+  tags: [config]
+
+- name: Redirect syslog TCP 514 → 1514
+  ansible.builtin.iptables:
+    table: nat
+    chain: PREROUTING
+    protocol: tcp
+    destination_port: "514"
+    jump: REDIRECT
+    to_ports: "1514"
+    state: present
+  notify: Save iptables
+  tags: [config]

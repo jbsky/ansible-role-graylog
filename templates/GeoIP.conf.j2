@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+# GeoIP.conf — configuration pour geoipupdate (MaxMind GeoLite2)
+
+AccountID {{ graylog_maxmind_account_id }}
+LicenseKey {{ graylog_maxmind_license_key }}
+EditionIDs GeoLite2-City GeoLite2-ASN
+DatabaseDirectory {{ graylog_geoip_db_dir }}

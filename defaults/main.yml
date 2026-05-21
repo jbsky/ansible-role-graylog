@@ -1,0 +1,183 @@
+# defaults/main.yml — graylog
+# Secrets requis dans vault (group_vars/all/vault.yaml) :
+#   vault_graylog_password_secret    — chaîne aléatoire >= 64 chars
+#   vault_graylog_root_password_sha2 — echo -n '<pass>' | sha256sum | cut -d' ' -f1
+#   vault_graylog_email_password     — mot de passe SMTP
+#   vault_graylog_root_password      — mot de passe admin en clair (pour API)
+#   vault_maxmind_account_id         — MaxMind Account ID (https://www.maxmind.com/en/accounts)
+#   vault_maxmind_license_key        — MaxMind License Key (GeoLite2)
+
+graylog_repo_version: "7.1"
+graylog_mongodb_version: "8.0"
+
+# ── Secrets ───────────────────────────────────────────────────
+graylog_password_secret: "{{ vault_graylog_password_secret }}"
+graylog_root_password_sha2: "{{ vault_graylog_root_password_sha2 }}"
+graylog_email_password: "{{ vault_graylog_email_password }}"
+
+# ── Identity ──────────────────────────────────────────────────
+graylog_root_username: admin
+graylog_root_email: "admin@example.com"
+graylog_root_timezone: CET
+
+# ── HTTP ──────────────────────────────────────────────────────
+graylog_http_bind: "0.0.0.0:9000"
+graylog_http_external_uri: "http://{{ graylog_nginx_server_name }}/"
+
+# ── MongoDB ───────────────────────────────────────────────────
+graylog_mongodb_uri: "mongodb://127.0.0.1/graylog"
+graylog_mongodb_max_connections: 100
+
+# ── Index / rotation ──────────────────────────────────────────
+graylog_rotation_strategy: time
+graylog_max_time_per_index: 1d
+graylog_max_number_of_indices: 20
+graylog_retention_strategy: delete
+graylog_index_prefix: graylog
+graylog_elasticsearch_shards: 1
+graylog_elasticsearch_replicas: 0
+
+# ── Email (override in host_vars) ─────────────────────────────
+graylog_email_enabled: false
+graylog_email_hostname: "mail.example.com"
+graylog_email_port: 587
+graylog_email_use_auth: true
+graylog_email_username: "graylog@example.com"
+graylog_email_from: "graylog@example.com"
+
+# ── Data Node (OpenSearch embedded) ───────────────────────────
+graylog_datanode_heap: "1g"
+
+# ── Graylog Server JVM ───────────────────────────────────────
+graylog_server_heap: "2g"
+
+# ── nginx ─────────────────────────────────────────────────────
+graylog_nginx_server_name: "graylog.example.com"
+graylog_nginx_upstream_port: 9000
+
+# ── GeoIP (MaxMind GeoLite2) ─────────────────────────────────
+graylog_maxmind_account_id: "{{ vault_maxmind_account_id }}"
+graylog_maxmind_license_key: "{{ vault_maxmind_license_key }}"
+graylog_geoip_db_dir: /usr/share/GeoIP
+
+# ── Pipelines (titles used for stream connection) ─────────────
+graylog_pipeline_titles:
+  - "Firewall Log Processing"
+  - "DNS Log Processing"
+
+# ── Dashboards to deploy ──────────────────────────────────────
+graylog_dashboards:
+  - title: "Firewall GeoIP Dashboard"
+    file: "firewall-geoip.json"
+  - title: "BIND DNS Operations"
+    file: "dns-operations.json"
+  - title: "Web Traffic Dashboard"
+    file: "web-traffic.json"
+  - title: "Infrastructure & K3s Dashboard"
+    file: "infrastructure.json"
+  - title: "Security & WAF Dashboard"
+    file: "security-waf.json"
+
+# ── Pipeline (Firewall Log Processing) ───────────────────────
+graylog_pipeline_source: |
+  pipeline "Firewall Log Processing"
+  stage 0 match either
+    rule "Extract Firewall Fields"
+  end
+
+graylog_pipeline_rule_source: |
+  rule "Extract Firewall Fields"
+  when
+    has_field("message") AND contains(to_string($message.message), " SRC=") AND contains(to_string($message.message), " PROTO=")
+  then
+    let msg = to_string($message.message);
+
+    // === Field extraction ===
+    let src = regex("SRC=(\\S+)", msg);
+    let dst = regex("DST=(\\S+)", msg);
+    let src_ip = to_string(src["0"]);
+    let dst_ip = to_string(dst["0"]);
+    set_field("source_ip", src_ip);
+    set_field("destination_ip", dst_ip);
+
+    let iface = regex("IN=(\\S+)", msg);
+    set_field("inbound_interface", to_string(iface["0"]));
+
+    let proto = regex("PROTO=(\\S+)", msg);
+    set_field("network_protocol", to_string(proto["0"]));
+
+    let fw = regex("\\[([^\\]]+)\\]", msg);
+    set_field("fw_rule", to_string(fw["0"]));
+
+    // Ports (TCP/UDP only — ICMP has no ports)
+    let dpt = regex("DPT=(\\d+)", msg);
+    set_field("destination_port", to_long(dpt["0"]));
+    let spt = regex("SPT=(\\d+)", msg);
+    set_field("source_port", to_long(spt["0"]));
+
+    // === GeoIP enrichment via lookup tables ===
+    let city = lookup("geoip-city", src_ip);
+    set_field("src_geolocation", to_string(city["coordinates"]));
+    // Extract country ISO code from Country Java object
+    let country_str = to_string(city["country"]);
+    let country_match = regex("isoCode=(\\w+)", country_str);
+    set_field("src_country", to_string(country_match["0"]));
+    // Extract city name (English) from City Java object
+    let city_str = to_string(city["city"]);
+    let city_match = regex("en=([^,}]+)", city_str);
+    set_field("src_city", to_string(city_match["0"]));
+
+    // ASN enrichment
+    let asn = lookup("geoip-asn", src_ip);
+    set_field("src_as_org", to_string(asn["as_organization"]));
+    set_field("src_as_number", to_long(asn["as_number"]));
+  end
+
+# ── Pipeline (DNS Log Processing) ─────────────────────────────
+graylog_dns_pipeline_source: |
+  pipeline "DNS Log Processing"
+  stage 0 match either
+    rule "Extract DNS Fields"
+  end
+
+graylog_dns_pipeline_rule_source: |
+  rule "Extract DNS Fields"
+  when
+    has_field("message") AND contains(to_string($message.message), "bind9[") AND contains(to_string($message.message), "query")
+  then
+    let msg = to_string($message.message);
+
+    // === Common prefix: client @ADDR IP#PORT (DOMAIN): view VIEW: ===
+    let prefix = regex("client\\s+@\\S+\\s+(\\S+)#(\\d+)\\s+\\(([^)]+)\\):\\s+view\\s+(\\S+):", msg);
+    let client_ip = to_string(prefix["0"]);
+    set_field("dns_client_ip", client_ip);
+    set_field("dns_client_port", to_long(prefix["1"]));
+    set_field("dns_domain", to_string(prefix["2"]));
+    set_field("dns_view", to_string(prefix["3"]));
+
+    // === Query type: normal "query: DOMAIN IN TYPE" or failed "for DOMAIN/IN/TYPE at" ===
+    let qtype_normal = regex("query:\\s+\\S+\\s+IN\\s+(\\S+)", msg);
+    let qtype_failed = regex("/IN/(\\S+)\\s+at", msg);
+    let qt = to_string(qtype_normal["0"]);
+    let qt_final = regex_replace("^$", qt, to_string(qtype_failed["0"]));
+    set_field("dns_query_type", qt_final);
+
+    // === Status: SUCCESS or REFUSED/SERVFAIL ===
+    let failed = regex("query failed \\((\\w+)\\)", msg);
+    let fail_status = to_string(failed["0"]);
+    set_field("dns_status", regex_replace("^$", fail_status, "SUCCESS"));
+
+    // === GeoIP enrichment (private IPs return empty = no-op) ===
+    let city = lookup("geoip-city", client_ip);
+    set_field("dns_geolocation", to_string(city["coordinates"]));
+    let country_str = to_string(city["country"]);
+    let country_match = regex("isoCode=(\\w+)", country_str);
+    set_field("dns_country", to_string(country_match["0"]));
+    let city_str = to_string(city["city"]);
+    let city_match = regex("en=([^,}]+)", city_str);
+    set_field("dns_city", to_string(city_match["0"]));
+
+    let asn = lookup("geoip-asn", client_ip);
+    set_field("dns_as_org", to_string(asn["as_organization"]));
+    set_field("dns_as_number", to_long(asn["as_number"]));
+  end

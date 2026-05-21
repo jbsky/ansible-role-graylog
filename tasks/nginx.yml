@@ -1,0 +1,33 @@
+# tasks/nginx.yml — nginx reverse proxy
+---
+- name: Install nginx
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  tags: [packages]
+
+- name: Disable default nginx site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Reload nginx
+  tags: [config]
+
+- name: Deploy graylog nginx vhost
+  ansible.builtin.template:
+    src: graylog-nginx.conf.j2
+    dest: /etc/nginx/conf.d/graylog.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+  tags: [config]
+
+- name: Enable and start nginx
+  ansible.builtin.systemd:
+    name: nginx
+    enabled: true
+    state: started
+  tags: [service]

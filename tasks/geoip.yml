@@ -1,0 +1,292 @@
+# tasks/geoip.yml — MaxMind GeoLite2 databases + Lookup Tables
+# Pipeline deployment is in pipelines.yml (separate concern)
+---
+# ── MaxMind database deployment ───────────────────────────────
+- name: Install geoipupdate
+  ansible.builtin.apt:
+    name: geoipupdate
+    state: present
+  tags: [packages]
+
+- name: Ensure GeoIP database directory exists
+  ansible.builtin.file:
+    path: "{{ graylog_geoip_db_dir }}"
+    state: directory
+    owner: root
+    group: graylog
+    mode: "0755"
+  tags: [config]
+
+- name: Deploy GeoIP.conf
+  ansible.builtin.template:
+    src: GeoIP.conf.j2
+    dest: /etc/GeoIP.conf
+    owner: root
+    group: root
+    mode: "0600"
+  tags: [config]
+
+- name: Check if GeoLite2-City.mmdb exists
+  ansible.builtin.stat:
+    path: "{{ graylog_geoip_db_dir }}/GeoLite2-City.mmdb"
+  register: _geoip_city_db
+  tags: [config]
+
+- name: Run initial geoipupdate
+  ansible.builtin.command: /usr/bin/geoipupdate -v
+  environment:
+    https_proxy: "{{ proxy.https_proxy }}"
+    http_proxy: "{{ proxy.http_proxy }}"
+  when: not _geoip_city_db.stat.exists
+  changed_when: true
+  tags: [config]
+
+- name: Ensure GeoIP databases are readable by graylog
+  ansible.builtin.file:
+    path: "{{ graylog_geoip_db_dir }}/{{ item }}"
+    owner: root
+    group: graylog
+    mode: "0644"
+  loop:
+    - GeoLite2-City.mmdb
+    - GeoLite2-ASN.mmdb
+  tags: [config]
+
+- name: Deploy geoipupdate systemd service
+  ansible.builtin.template:
+    src: geoipupdate.service.j2
+    dest: /etc/systemd/system/geoipupdate.service
+    owner: root
+    group: root
+    mode: "0644"
+  tags: [config]
+
+- name: Deploy geoipupdate systemd timer
+  ansible.builtin.template:
+    src: geoipupdate.timer.j2
+    dest: /etc/systemd/system/geoipupdate.timer
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Enable geoipupdate timer
+  tags: [config]
+
+- name: Enable and start geoipupdate timer
+  ansible.builtin.systemd:
+    name: geoipupdate.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: [service]
+
+# ── Graylog Lookup Tables for GeoIP enrichment ────────────────
+# The built-in GeoIP Resolver processor is unreliable with pipeline-created
+# fields. Using Lookup Tables + pipeline lookup() is the correct approach.
+
+- name: Wait for Graylog API
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/lookup/tables"
+    method: GET
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+    status_code: [200]
+    timeout: 10
+  register: _lt_current
+  retries: 3
+  delay: 5
+  tags: [config]
+
+- name: Get existing data adapters
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/lookup/adapters"
+    method: GET
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+    return_content: true
+  register: _existing_adapters
+  tags: [config]
+
+- name: Create MaxMind City data adapter
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/lookup/adapters"
+    method: POST
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+      Content-Type: application/json
+    body_format: json
+    body:
+      title: "MaxMind City"
+      description: "GeoLite2 City database"
+      name: "maxmind-city"
+      config:
+        type: "maxmind_geoip"
+        path: "{{ graylog_geoip_db_dir }}/GeoLite2-City.mmdb"
+        database_type: "MAXMIND_CITY"
+        check_interval: 60
+        check_interval_unit: "MINUTES"
+    status_code: [200, 201]
+    return_content: true
+  register: _city_adapter
+  when: _existing_adapters.json.data_adapters | selectattr('name', 'equalto', 'maxmind-city') | list | length == 0
+  tags: [config]
+
+- name: Create MaxMind ASN data adapter
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/lookup/adapters"
+    method: POST
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+      Content-Type: application/json
+    body_format: json
+    body:
+      title: "MaxMind ASN"
+      description: "GeoLite2 ASN database"
+      name: "maxmind-asn"
+      config:
+        type: "maxmind_geoip"
+        path: "{{ graylog_geoip_db_dir }}/GeoLite2-ASN.mmdb"
+        database_type: "MAXMIND_ASN"
+        check_interval: 60
+        check_interval_unit: "MINUTES"
+    status_code: [200, 201]
+    return_content: true
+  register: _asn_adapter
+  when: _existing_adapters.json.data_adapters | selectattr('name', 'equalto', 'maxmind-asn') | list | length == 0
+  tags: [config]
+
+- name: Get existing caches
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/lookup/caches"
+    method: GET
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+    return_content: true
+  register: _existing_caches
+  tags: [config]
+
+- name: Create lookup cache
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/lookup/caches"
+    method: POST
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+      Content-Type: application/json
+    body_format: json
+    body:
+      title: "GeoIP Cache"
+      description: "In-memory cache for GeoIP lookups"
+      name: "geoip-cache"
+      config:
+        type: "guava_cache"
+        max_size: 10000
+        expire_after_access: 60
+        expire_after_access_unit: "MINUTES"
+        expire_after_write: 0
+        expire_after_write_unit: null
+    status_code: [200, 201]
+    return_content: true
+  register: _cache
+  when: _existing_caches.json.caches | selectattr('name', 'equalto', 'geoip-cache') | list | length == 0
+  tags: [config]
+
+# Fetch current state to get IDs for lookup table creation
+- name: Get current adapters
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/lookup/adapters"
+    method: GET
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+    return_content: true
+  register: _adapters
+  tags: [config]
+
+- name: Get current caches
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/lookup/caches"
+    method: GET
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+    return_content: true
+  register: _caches
+  tags: [config]
+
+- name: Set adapter/cache IDs
+  ansible.builtin.set_fact:
+    _city_adapter_id: "{{ _adapters.json.data_adapters | selectattr('name', 'equalto', 'maxmind-city') | map(attribute='id') | first }}"
+    _asn_adapter_id: "{{ _adapters.json.data_adapters | selectattr('name', 'equalto', 'maxmind-asn') | map(attribute='id') | first }}"
+    _cache_id: "{{ _caches.json.caches | selectattr('name', 'equalto', 'geoip-cache') | map(attribute='id') | first }}"
+  tags: [config]
+
+- name: Create City lookup table
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/lookup/tables"
+    method: POST
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+      Content-Type: application/json
+    body_format: json
+    body:
+      title: "GeoIP City"
+      description: "MaxMind GeoLite2 City lookup"
+      name: "geoip-city"
+      cache_id: "{{ _cache_id }}"
+      data_adapter_id: "{{ _city_adapter_id }}"
+      default_single_value: ""
+      default_single_value_type: "NULL"
+      default_multi_value: ""
+      default_multi_value_type: "NULL"
+    status_code: [200, 201]
+  when: _lt_current.json.lookup_tables | selectattr('name', 'equalto', 'geoip-city') | list | length == 0
+  tags: [config]
+
+- name: Create ASN lookup table
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/lookup/tables"
+    method: POST
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+      Content-Type: application/json
+    body_format: json
+    body:
+      title: "GeoIP ASN"
+      description: "MaxMind GeoLite2 ASN lookup"
+      name: "geoip-asn"
+      cache_id: "{{ _cache_id }}"
+      data_adapter_id: "{{ _asn_adapter_id }}"
+      default_single_value: ""
+      default_single_value_type: "NULL"
+      default_multi_value: ""
+      default_multi_value_type: "NULL"
+    status_code: [200, 201]
+  when: _lt_current.json.lookup_tables | selectattr('name', 'equalto', 'geoip-asn') | list | length == 0
+  tags: [config]

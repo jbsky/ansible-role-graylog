@@ -1,0 +1,32 @@
+# tasks/graylog_server.yml — Graylog 7.x
+---
+- name: Install Graylog server
+  ansible.builtin.apt:
+    name: graylog-server
+    state: present
+  tags: [packages]
+
+- name: Deploy server.conf
+  ansible.builtin.template:
+    src: server.conf.j2
+    dest: /etc/graylog/server/server.conf
+    owner: root
+    group: graylog
+    mode: "0640"
+  notify: Restart graylog-server
+  tags: [config]
+
+- name: Configure Graylog server JVM heap
+  ansible.builtin.lineinfile:
+    path: /etc/default/graylog-server
+    regexp: '^GRAYLOG_SERVER_JAVA_OPTS='
+    line: 'GRAYLOG_SERVER_JAVA_OPTS="-Xms{{ graylog_server_heap }} -Xmx{{ graylog_server_heap }} -server -XX:+UseG1GC -XX:-OmitStackTraceInFastThrow"'
+  notify: Restart graylog-server
+  tags: [config]
+
+- name: Enable and start graylog-server
+  ansible.builtin.systemd:
+    name: graylog-server
+    enabled: true
+    state: started
+  tags: [service]

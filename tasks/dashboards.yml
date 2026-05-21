@@ -1,0 +1,30 @@
+# tasks/dashboards.yml — Deploy Graylog dashboards (idempotent)
+# Reads JSON definitions from files/dashboards/ and creates via API.
+# Skips if a dashboard with the same title already exists.
+---
+- name: Get existing dashboards
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/views/dashboards"
+    method: GET
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+      Accept: application/json
+    return_content: true
+  register: _existing_dashboards
+  tags: [config]
+
+- name: Set existing dashboard titles
+  ansible.builtin.set_fact:
+    _existing_titles: "{{ _existing_dashboards.json.views | default([]) | map(attribute='title') | list }}"
+  tags: [config]
+
+- name: Deploy dashboards
+  ansible.builtin.include_tasks: _deploy_one_dashboard.yml
+  loop: "{{ graylog_dashboards }}"
+  loop_control:
+    loop_var: _dashboard
+  when: _dashboard.title not in _existing_titles
+  tags: [config]

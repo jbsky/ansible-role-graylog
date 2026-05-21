@@ -1,0 +1,52 @@
+# tasks/proxy_jvm.yml — Import Bump CA into bundled JVM keystores
+#
+# Graylog et Data Node embarquent chacun leur propre JDK dont le keystore
+# n'est PAS géré par ca-certificates-java. Si le proxy SSL Bump est actif,
+# il faut y importer la CA manuellement pour que les connexions HTTPS
+# sortantes (content packs, version checks, alertes email TLS) fonctionnent.
+#
+# Pré-requis : lxc_base a déjà déployé /usr/local/share/ca-certificates/bump.crt
+---
+- name: Check if Bump CA is deployed (from lxc_base)
+  ansible.builtin.stat:
+    path: /usr/local/share/ca-certificates/bump.crt
+  register: _bump_ca
+  tags: [config]
+
+- name: Find bundled JVM keystores
+  ansible.builtin.find:
+    paths:
+      - /usr/share/graylog-server
+      - /usr/share/graylog-datanode
+    patterns: "cacerts"
+    recurse: true
+    file_type: file
+  register: _jvm_keystores
+  when: _bump_ca.stat.exists
+  tags: [config]
+
+- name: Import Bump CA into bundled JVM keystores
+  ansible.builtin.command:
+    cmd: >-
+      /usr/share/graylog-server/jvm/bin/keytool -importcert -trustcacerts
+      -alias bump-ca
+      -file /usr/local/share/ca-certificates/bump.crt
+      -keystore {{ item.path }}
+      -storepass changeit
+      -noprompt
+  loop: "{{ _jvm_keystores.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path | basename }}/{{ item.path | dirname | basename }}"
+  register: _keytool
+  changed_when: "'Certificate was added' in (_keytool.stdout | default(''))"
+  failed_when:
+    - _keytool.rc != 0
+    - "'already exists' not in (_keytool.stdout | default('') + _keytool.stderr | default(''))"
+    - "'existe' not in (_keytool.stdout | default('') + _keytool.stderr | default(''))"
+  when:
+    - _bump_ca.stat.exists
+    - _jvm_keystores.files | default([]) | length > 0
+  notify:
+    - Restart graylog-datanode
+    - Restart graylog-server
+  tags: [config]
