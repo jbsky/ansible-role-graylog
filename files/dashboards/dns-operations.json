@@ -46,9 +46,9 @@
               "range": 86400
             },
             "config": {
-              "visualization": "area",
+              "visualization": "bar",
               "visualization_config": {
-                "interpolation": "linear",
+                "barmode": "group",
                 "axis_type": "linear",
                 "axis_config": null
               },
@@ -361,9 +361,9 @@
               "range": 86400
             },
             "config": {
-              "visualization": "area",
+              "visualization": "bar",
               "visualization_config": {
-                "interpolation": "linear",
+                "barmode": "stack",
                 "axis_type": "linear",
                 "axis_config": null
               },
