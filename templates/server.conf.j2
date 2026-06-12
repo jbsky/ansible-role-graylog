@@ -34,7 +34,7 @@ http_external_uri = {{ graylog_http_external_uri }}
 # Index management
 ######################
 rotation_strategy = {{ graylog_rotation_strategy }}
-elasticsearch_max_time_per_index = {{ graylog_max_time_per_index }}
+elasticsearch_max_size_per_index = {{ graylog_max_size_per_index }}
 elasticsearch_max_number_of_indices = {{ graylog_max_number_of_indices }}
 retention_strategy = {{ graylog_retention_strategy }}
 elasticsearch_index_prefix = {{ graylog_index_prefix }}
@@ -57,6 +57,7 @@ inputbuffer_ring_size = 65536
 inputbuffer_processors = 2
 inputbuffer_wait_strategy = blocking
 message_journal_enabled = true
+message_journal_max_size = {{ graylog_journal_max_size }}
 lb_recognition_period_seconds = 3
 
 ######################

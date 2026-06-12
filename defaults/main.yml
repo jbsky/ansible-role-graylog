@@ -29,9 +29,11 @@ graylog_mongodb_uri: "mongodb://127.0.0.1/graylog"
 graylog_mongodb_max_connections: 100
 
 # ── Index / rotation ──────────────────────────────────────────
-graylog_rotation_strategy: time
-graylog_max_time_per_index: 1d
-graylog_max_number_of_indices: 20
+# Un seul index actif : rotation par taille (1 GB) avec max 2 indices
+# pour ne pas exploser le disque du LXC.
+graylog_rotation_strategy: size
+graylog_max_size_per_index: "1073741824"
+graylog_max_number_of_indices: 2
 graylog_retention_strategy: delete
 graylog_index_prefix: graylog
 graylog_elasticsearch_shards: 1
@@ -51,6 +53,11 @@ graylog_datanode_heap: "1g"
 # ── Graylog Server JVM ───────────────────────────────────────
 graylog_server_heap: "2g"
 
+# ── Journal ───────────────────────────────────────────────────
+# Limite la taille du journal pour ne pas bloquer le démarrage
+# sur des disques modestes (default Graylog = 5gb, trop pour 32G).
+graylog_journal_max_size: "512mb"
+
 # ── nginx ─────────────────────────────────────────────────────
 graylog_nginx_server_name: "graylog.example.com"
 graylog_nginx_upstream_port: 9000
@@ -64,19 +71,13 @@ graylog_geoip_db_dir: /usr/share/GeoIP
 graylog_pipeline_titles:
   - "Firewall Log Processing"
   - "DNS Log Processing"
+  - "Web Log Processing"
 
-# ── Dashboards to deploy ──────────────────────────────────────
-graylog_dashboards:
-  - title: "Firewall GeoIP Dashboard"
-    file: "firewall-geoip.json"
-  - title: "BIND DNS Operations"
-    file: "dns-operations.json"
-  - title: "Web Traffic Dashboard"
-    file: "web-traffic.json"
-  - title: "Infrastructure & K3s Dashboard"
-    file: "infrastructure.json"
-  - title: "Security & WAF Dashboard"
-    file: "security-waf.json"
+# ── Dashboards ─────────────────────────────────────────────────
+# Dashboards are managed via the Galaxy role jbsky.dashboard_graylog:
+#   GitHub: https://github.com/jbsky/dashboard-graylog
+#   Install: ansible-galaxy install jbsky.dashboard_graylog
+#   Usage: role: jbsky.dashboard_graylog (vars: graylog_dashboards_recreate)
 
 # ── Pipeline (Firewall Log Processing) ───────────────────────
 graylog_pipeline_source: |
@@ -180,4 +181,74 @@ graylog_dns_pipeline_rule_source: |
     let asn = lookup("geoip-asn", client_ip);
     set_field("dns_as_org", to_string(asn["as_organization"]));
     set_field("dns_as_number", to_long(asn["as_number"]));
+  end
+
+# ── Pipeline (Web Log Processing) ─────────────────────────────
+graylog_web_pipeline_source: |
+  pipeline "Web Log Processing"
+  stage 0 match either
+    rule "Extract Web Fields"
+  end
+
+graylog_web_pipeline_rule_source: |
+  rule "Extract Web Fields"
+  when
+    has_field("message") AND
+    (contains(to_string($message.source), "traefik") OR
+     contains(to_string($message.source), "haproxy") OR
+     contains(to_string($message.source), "nginx"))
+  then
+    let msg = to_string($message.message);
+    let src = to_string($message.source);
+
+    // --- Traefik CLF: IP - - [date] "METHOD URL HTTP/x.x" STATUS SIZE ...
+    let traefik = regex("^(\\S+)\\s+\\S+\\s+\\S+\\s+\\[[^\\]]+\\]\\s+\"(\\w+)\\s+(\\S+)\\s+HTTP/[^\"]+\"\\s+(\\d+)\\s+(\\d+)", msg);
+
+    // --- HAProxy: ... timers STATUS SIZE ...  "METHOD URL HTTP/x.x"
+    let haproxy = regex("\\d+/\\d+/\\d+/\\d+/\\d+\\s+(\\d+)\\s+(\\d+)\\s+.*\"(\\w+)\\s+(\\S+)\\s+HTTP/", msg);
+
+    // --- nginx custom: ... "METHOD URL HTTP/x.x" STATUS SIZE
+    let nginx = regex("\"(\\w+)\\s+(\\S+)\\s+HTTP/[^\"]+\"\\s+(\\d+)\\s+(\\d+)", msg);
+
+    // Apply first matching format
+    let method = "";
+    let url = "";
+    let status = "";
+    let size = "";
+
+    // Traefik
+    let t_method = to_string(traefik["1"]);
+    let t_url = to_string(traefik["2"]);
+    let t_status = to_string(traefik["3"]);
+    let t_size = to_string(traefik["4"]);
+
+    // HAProxy (different capture group order: status, size, method, url)
+    let h_status = to_string(haproxy["0"]);
+    let h_size = to_string(haproxy["1"]);
+    let h_method = to_string(haproxy["2"]);
+    let h_url = to_string(haproxy["3"]);
+
+    // nginx (method, url, status, size)
+    let n_method = to_string(nginx["0"]);
+    let n_url = to_string(nginx["1"]);
+    let n_status = to_string(nginx["2"]);
+    let n_size = to_string(nginx["3"]);
+
+    // Priority: traefik > haproxy > nginx (first non-empty wins)
+    let final_method = regex_replace("^$", regex_replace("^$", t_method, h_method), n_method);
+    let final_url = regex_replace("^$", regex_replace("^$", t_url, h_url), n_url);
+    let final_status = regex_replace("^$", regex_replace("^$", t_status, h_status), n_status);
+    let final_size = regex_replace("^$", regex_replace("^$", t_size, h_size), n_size);
+
+    set_field("http_method", final_method);
+    set_field("http_url", final_url);
+    set_field("http_status", to_long(final_status));
+    set_field("http_response_size", to_long(final_size));
+
+    // Client IP (traefik first field, haproxy IP:port before date)
+    let traefik_ip = to_string(traefik["0"]);
+    let haproxy_ip = regex("(\\d+\\.\\d+\\.\\d+\\.\\d+):\\d+\\s+\\[", msg);
+    let h_ip = to_string(haproxy_ip["0"]);
+    let final_ip = regex_replace("^$", traefik_ip, h_ip);
+    set_field("http_client_ip", final_ip);
   end

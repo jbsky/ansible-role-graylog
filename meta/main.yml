@@ -4,8 +4,8 @@ galaxy_info:
   author: jbsky
   description: >-
     Deploy Graylog 7.x with MongoDB, Data Node (embedded OpenSearch),
-    GeoIP enrichment via Lookup Tables, pipeline rules (Firewall + BIND DNS),
-    and 5 pre-built dashboards. Designed for Debian Trixie on Proxmox LXC.
+    GeoIP enrichment via Lookup Tables, and pipeline rules (Firewall + BIND DNS + Web).
+    Designed for Debian Trixie on Proxmox LXC.
   license: MIT
   company: ""
 
@@ -23,7 +23,6 @@ galaxy_info:
     - geoip
     - dns
     - firewall
-    - dashboard
     - elasticsearch
     - opensearch
     - mongodb
@@ -31,6 +30,6 @@ galaxy_info:
     - proxmox
     - lxc
 
-  issue_tracker_url: https://github.com/jbsky/ansible-role-graylog/issues
+  issue_tracker_url: https://gitlab.home.arpa/management/ansible-system/-/issues
 
 dependencies: []

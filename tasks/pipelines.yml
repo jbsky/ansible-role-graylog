@@ -1,4 +1,4 @@
-# tasks/pipelines.yml — Graylog pipeline creation/update (Firewall + DNS)
+# tasks/pipelines.yml — Graylog pipeline creation/update (Firewall + DNS + Web)
 # Requires: Lookup Tables already created (from geoip.yml)
 ---
 # ── Fetch current state ───────────────────────────────────────
@@ -188,6 +188,87 @@
       source: "{{ graylog_dns_pipeline_rule_source }}"
     status_code: [200, 201]
   when: _existing_rules.json | selectattr('title', 'equalto', 'Extract DNS Fields') | list | length > 0
+  tags: [config]
+
+# ── Web Pipeline ──────────────────────────────────────────────
+- name: Create Web pipeline
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/pipelines/pipeline"
+    method: POST
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+      Content-Type: application/json
+    body_format: json
+    body:
+      title: "Web Log Processing"
+      description: "HTTP field extraction from traefik, haproxy, nginx access logs"
+      source: "{{ graylog_web_pipeline_source }}"
+    status_code: [200, 201]
+    return_content: true
+  register: _web_pipeline_created
+  when: _pipelines.json | selectattr('title', 'equalto', 'Web Log Processing') | list | length == 0
+  tags: [config]
+
+- name: Update Web pipeline source
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/pipelines/pipeline/{{ (_pipelines.json | selectattr('title', 'equalto', 'Web Log Processing') | map(attribute='id') | first) }}"
+    method: PUT
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+      Content-Type: application/json
+    body_format: json
+    body:
+      id: "{{ _pipelines.json | selectattr('title', 'equalto', 'Web Log Processing') | map(attribute='id') | first }}"
+      title: "Web Log Processing"
+      description: "HTTP field extraction from traefik, haproxy, nginx access logs"
+      source: "{{ graylog_web_pipeline_source }}"
+    status_code: [200, 201]
+  when: _pipelines.json | selectattr('title', 'equalto', 'Web Log Processing') | list | length > 0
+  tags: [config]
+
+- name: Create Web rule
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/pipelines/rule"
+    method: POST
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+      Content-Type: application/json
+    body_format: json
+    body:
+      title: "Extract Web Fields"
+      description: "Parse HTTP method, URL, status, size from traefik/haproxy/nginx logs"
+      source: "{{ graylog_web_pipeline_rule_source }}"
+    status_code: [200, 201]
+  when: _existing_rules.json | selectattr('title', 'equalto', 'Extract Web Fields') | list | length == 0
+  tags: [config]
+
+- name: Update Web rule source
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/pipelines/rule/{{ (_existing_rules.json | selectattr('title', 'equalto', 'Extract Web Fields') | map(attribute='id') | first) }}"
+    method: PUT
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+      Content-Type: application/json
+    body_format: json
+    body:
+      id: "{{ _existing_rules.json | selectattr('title', 'equalto', 'Extract Web Fields') | map(attribute='id') | first }}"
+      title: "Extract Web Fields"
+      description: "Parse HTTP method, URL, status, size from traefik/haproxy/nginx logs"
+      source: "{{ graylog_web_pipeline_rule_source }}"
+    status_code: [200, 201]
+  when: _existing_rules.json | selectattr('title', 'equalto', 'Extract Web Fields') | list | length > 0
   tags: [config]
 
 # ── Connect all pipelines to Default Stream ───────────────────

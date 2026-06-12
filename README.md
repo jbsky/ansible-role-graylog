@@ -1,6 +1,6 @@
 # Ansible Role: Graylog
 
-Deploy a complete **Graylog 7.x** stack with GeoIP enrichment, pipeline rules, and pre-built dashboards.
+Deploy a complete **Graylog 7.x** stack with GeoIP enrichment and pipeline rules.
 
 ## Stack
 
@@ -27,15 +27,9 @@ Two pipeline rules are deployed and connected to the Default Stream:
 - GeoIP enrichment: `dns_geolocation`, `dns_country`, `dns_city`, `dns_as_org`, `dns_as_number`
 - Status detection: `SUCCESS`, `REFUSED`, `SERVFAIL`
 
-### Dashboards (5)
+### Dashboards
 
-| Dashboard | Widgets | Focus |
-|-----------|---------|-------|
-| Firewall GeoIP | 9 | World map, countries, ASN, rules, protocols |
-| BIND DNS Operations | 12 | Query volume, types, views, GeoIP, refused |
-| Web Traffic | 7 | Traefik, HAProxy, nginx, errors |
-| Infrastructure & K3s | 8 | PVE events, K3s pods, facilities, levels |
-| Security & WAF | 9 | ModSecurity, CrowdSec, blocked ports |
+Dashboards are managed separately via the Galaxy role [`jbsky.dashboard_graylog`](https://github.com/jbsky/dashboard-graylog).
 
 ### GeoIP via Lookup Tables
 
@@ -87,19 +81,6 @@ graylog_email_hostname: "mail.example.com"
 
 # GeoIP
 graylog_geoip_db_dir: /usr/share/GeoIP
-
-# dashboards to deploy (skip any by removing from list)
-graylog_dashboards:
-  - title: "Firewall GeoIP Dashboard"
-    file: "firewall-geoip.json"
-  - title: "BIND DNS Operations"
-    file: "dns-operations.json"
-  - title: "Web Traffic Dashboard"
-    file: "web-traffic.json"
-  - title: "Infrastructure & K3s Dashboard"
-    file: "infrastructure.json"
-  - title: "Security & WAF Dashboard"
-    file: "security-waf.json"
 ```
 
 ## Usage
@@ -116,7 +97,7 @@ Run with tags:
 # Full deploy
 ansible-playbook site.yml --tags graylog
 
-# Only update pipelines and dashboards
+# Only update pipelines
 ansible-playbook site.yml --tags graylog --start-at-task="Get existing pipelines"
 
 # Only GeoIP + lookup tables
@@ -134,14 +115,13 @@ ansible-playbook site.yml --tags graylog --start-at-task="Install geoipupdate"
 | `proxy_jvm.yml` | Import proxy CA into JVM keystores |
 | `geoip.yml` | MaxMind DBs + Lookup Tables |
 | `pipelines.yml` | Pipeline rules + stream connection |
-| `dashboards.yml` | Dashboard deployment (idempotent) |
 | `nginx.yml` | Reverse proxy |
 | `iptables.yml` | NAT 514 -> 1514 (syslog) |
 
 ## Notes
 
-- Dashboard deployment is **idempotent**: existing dashboards (matched by title) are not recreated
 - Pipeline rules are **always updated** to ensure source drift correction
+- Dashboards are managed by [`jbsky.dashboard_graylog`](https://github.com/jbsky/dashboard-graylog)
 - The `proxy` variable (with `http_proxy`, `https_proxy`) must be defined for geoipupdate
 - `vm.max_map_count=262144` must be set on the **Proxmox host** (not in the LXC)
 

@@ -1,0 +1,74 @@
+# tasks/index_set.yml — Force index set config via API
+# server.conf ne s'applique qu'à la création initiale de l'index set.
+# Cette tâche met à jour l'index set existant pour refléter les defaults.
+---
+- name: Wait for Graylog API to be ready
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/indices/index_sets?skip=0&limit=1&stats=false"
+    method: GET
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+    return_content: true
+    status_code: [200]
+  register: _index_sets
+  retries: 12
+  delay: 10
+  until: _index_sets.status == 200
+  tags: [config]
+
+- name: Find default index set
+  ansible.builtin.set_fact:
+    _default_index_set: >-
+      {{ _index_sets.json.index_sets
+         | selectattr('default', 'equalto', true)
+         | first }}
+  tags: [config]
+
+- name: Build updated index set body
+  ansible.builtin.set_fact:
+    _index_set_body: >-
+      {{ _default_index_set | combine({
+           'rotation_strategy_class': 'org.graylog2.indexer.rotation.strategies.SizeBasedRotationStrategy',
+           'rotation_strategy': {
+             'type': 'org.graylog2.indexer.rotation.strategies.SizeBasedRotationStrategyConfig',
+             'max_size': graylog_max_size_per_index | int
+           },
+           'retention_strategy_class': 'org.graylog2.indexer.retention.strategies.DeletionRetentionStrategy',
+           'retention_strategy': {
+             'type': 'org.graylog2.indexer.retention.strategies.DeletionRetentionStrategyConfig',
+             'max_number_of_indices': graylog_max_number_of_indices | int
+           }
+         }) }}
+  tags: [config]
+
+- name: Update default index set — size rotation, max {{ graylog_max_number_of_indices }} indices
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/indices/index_sets/{{ _default_index_set.id }}"
+    method: PUT
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+      Content-Type: application/json
+    body_format: json
+    body: "{{ _index_set_body }}"
+    status_code: [200]
+  register: _index_set_updated
+  changed_when: true
+  tags: [config]
+
+- name: Trigger index rotation (forces retention cleanup of excess indices)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9000/api/system/deflector/cycle"
+    method: POST
+    user: "{{ graylog_root_username }}"
+    password: "{{ vault_graylog_root_password }}"
+    force_basic_auth: true
+    headers:
+      X-Requested-By: ansible
+    status_code: [200, 204]
+  tags: [config]

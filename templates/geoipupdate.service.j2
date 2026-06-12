@@ -7,5 +7,9 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/geoipupdate -v
-Environment=https_proxy={{ proxy.https_proxy }}
-Environment=http_proxy={{ proxy.http_proxy }}
+Environment="http_proxy={{ proxy.http_proxy }}"
+Environment="https_proxy={{ proxy.https_proxy }}"
+Environment="no_proxy={{ proxy.no_proxy }}"
+Environment="HTTP_PROXY={{ proxy.http_proxy }}"
+Environment="HTTPS_PROXY={{ proxy.https_proxy }}"
+Environment="NO_PROXY={{ proxy.no_proxy }}"
